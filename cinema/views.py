@@ -130,12 +130,16 @@ class MovieViewSet(
                 name="genres",
                 type={"type": "array", "items": {"type": "integer"}},
                 location=OpenApiParameter.QUERY,
+                style="form",
+                explode=False,
                 description="Filter movies by comma-separated genre IDs.",
             ),
             OpenApiParameter(
                 name="actors",
                 type={"type": "array", "items": {"type": "integer"}},
                 location=OpenApiParameter.QUERY,
+                style="form",
+                explode=False,
                 description="Filter movies by comma-separated actor IDs.",
             ),
         ]
