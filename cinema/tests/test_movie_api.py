@@ -1,18 +1,13 @@
-import os
-import tempfile
-
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
-from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from cinema.models import Actor, CinemaHall, Genre, Movie, MovieSession
+from cinema.models import Actor, Genre, Movie
 from cinema.serializers import MovieDetailSerializer, MovieListSerializer
 
 MOVIE_URL = reverse("cinema:movie-list")
-MOVIE_SESSION_URL = reverse("cinema:moviesession-list")
 
 
 def sample_movie(**params):
@@ -36,30 +31,13 @@ def sample_genre(**params):
 
 
 def sample_actor(**params):
-    defaults = {"first_name": "George", "last_name": "Clooney"}
-    defaults.update(params)
-
-    return Actor.objects.create(**defaults)
-
-
-def sample_movie_session(**params):
-    cinema_hall = CinemaHall.objects.create(
-        name="Blue", rows=20, seats_in_row=20
-    )
-
     defaults = {
-        "show_time": "2022-06-02 14:00:00",
-        "movie": None,
-        "cinema_hall": cinema_hall,
+        "first_name": "George",
+        "last_name": "Clooney",
     }
     defaults.update(params)
 
-    return MovieSession.objects.create(**defaults)
-
-
-def image_upload_url(movie_id):
-    """Return URL for recipe image upload"""
-    return reverse("cinema:movie-upload-image", args=[movie_id])
+    return Actor.objects.create(**defaults)
 
 
 def detail_url(movie_id):
@@ -78,6 +56,31 @@ class UnauthenticatedMovieApiTests(TestCase):
         }
         res = self.client.post(MOVIE_URL, payload)
         self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_auth_required_for_update_and_delete_movie(self):
+        movie = sample_movie()
+        url = detail_url(movie.id)
+
+        put_res = self.client.put(
+            url,
+            {
+                "title": "Updated",
+                "description": "Updated",
+                "duration": 110,
+            },
+        )
+        patch_res = self.client.patch(url, {"title": "Patched"})
+        delete_res = self.client.delete(url)
+
+        self.assertEqual(
+            put_res.status_code, status.HTTP_401_UNAUTHORIZED
+        )
+        self.assertEqual(
+            patch_res.status_code, status.HTTP_401_UNAUTHORIZED
+        )
+        self.assertEqual(
+            delete_res.status_code, status.HTTP_401_UNAUTHORIZED
+        )
 
 
 class AuthenticatedMovieApiTests(TestCase):
@@ -177,7 +180,6 @@ class AuthenticatedMovieApiTests(TestCase):
         self.assertEqual(res.data, serializer.data)
 
     def test_create_movie_forbidden_for_regular_user(self):
-        self.client.force_authenticate(self.user)
         payload = {
             "title": "Avatar",
             "description": "Pandora",
@@ -206,13 +208,75 @@ class AuthenticatedMovieApiTests(TestCase):
         self.assertIn(genre, movie.genres.all())
         self.assertIn(actor, movie.actors.all())
 
-    def test_update_movie_forbidden_for_regular_user(self):
-        self.client.force_authenticate(self.user)
+    def test_put_movie_forbidden_for_regular_user(self):
         movie = sample_movie(title="Old Title")
         url = detail_url(movie.id)
         payload = {
             "title": "New Title",
             "description": "Updated description",
-            "duration": 1
+            "duration": 120,
+        }
+        res = self.client.put(url, payload)
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_patch_movie_forbidden_for_regular_user(self):
+        movie = sample_movie(title="Old Title")
+        url = detail_url(movie.id)
+        res = self.client.patch(url, {"title": "Patched Title"})
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_delete_movie_forbidden_for_regular_user(self):
+        movie = sample_movie()
+        url = detail_url(movie.id)
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_put_movie_by_admin(self):
+        self.client.force_authenticate(self.admin)
+        genre = sample_genre(name="Sci-Fi")
+        actor = sample_actor(first_name="Keanu", last_name="Reeves")
+        movie = sample_movie(
+            title="Initial Title",
+            description="Initial description",
+            duration=100,
+        )
+        url = detail_url(movie.id)
+        payload = {
+            "title": "Replaced Title",
+            "description": "Replaced description",
+            "duration": 130,
+            "genres": [genre.id],
+            "actors": [actor.id],
         }
 
+        res = self.client.put(url, payload)
+        movie.refresh_from_db()
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(movie.title, "Replaced Title")
+        self.assertEqual(movie.description, "Replaced description")
+        self.assertEqual(movie.duration, 130)
+        self.assertIn(genre, movie.genres.all())
+        self.assertIn(actor, movie.actors.all())
+
+    def test_patch_movie_by_admin(self):
+        self.client.force_authenticate(self.admin)
+        movie = sample_movie(title="Initial Title", duration=100)
+        url = detail_url(movie.id)
+
+        res = self.client.patch(url, {"title": "Patched Title"})
+        movie.refresh_from_db()
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(movie.title, "Patched Title")
+        self.assertEqual(movie.duration, 100)
+
+    def test_delete_movie_by_admin(self):
+        self.client.force_authenticate(self.admin)
+        movie = sample_movie()
+        url = detail_url(movie.id)
+
+        res = self.client.delete(url)
+
+        self.assertEqual(res.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Movie.objects.filter(id=movie.id).exists())
