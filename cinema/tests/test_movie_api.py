@@ -9,6 +9,8 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework import status
 
+from cinema.serializers import MovieListSerializer, MovieDetailSerializer
+
 from cinema.models import Movie, MovieSession, CinemaHall, Genre, Actor
 
 MOVIE_URL = reverse("cinema:movie-list")
@@ -157,3 +159,124 @@ class MovieImageUploadTests(TestCase):
         res = self.client.get(MOVIE_SESSION_URL)
 
         self.assertIn("movie_image", res.data[0].keys())
+
+
+class UnauthenticatedMovieApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_auth_required(self):
+        res = self.client.get(MOVIE_URL)
+        self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class AuthenticatedMovieApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model().objects.create_user("test@test.com", "testpass")
+        self.client.force_authenticate(self.user)
+
+    def test_filter_movies_by_title(self):
+        movie1 = sample_movie(title="Avengers")
+        movie2 = sample_movie(title="Taxi")
+
+        res = self.client.get(MOVIE_URL, {"title": "Avengers"})
+
+        serializer1 = MovieListSerializer(movie1)
+        serializer2 = MovieListSerializer(movie2)
+
+        self.assertIn(serializer1.data, res.data)
+        self.assertNotIn(serializer2.data, res.data)
+
+    def test_list_movies(self):
+        movie1 = sample_movie(title="Avengers")
+        movie2 = sample_movie(title="Taxi")
+        res = self.client.get(MOVIE_URL)
+
+        self.assertEqual(
+            MovieListSerializer(Movie.objects.all(),
+                                many=True
+                                ).data,
+            res.data)
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+
+    def test_filter_movies_by_genres(self):
+        movie1 = sample_movie(title="Avengers")
+        movie2 = sample_movie(title="Taxi")
+        movie3 = sample_movie(title="Breakfast")
+        genre1 = sample_genre(name="Action")
+        genre2 = sample_genre(name="Drama")
+        movie1.genres.add(genre1)
+        movie2.genres.add(genre2)
+        serializer1 = MovieListSerializer(movie1)
+        serializer2 = MovieListSerializer(movie2)
+        serializer3 = MovieListSerializer(movie3)
+        res = self.client.get(MOVIE_URL, {"genres": f"{genre1.id},{genre2.id}"})
+
+        self.assertIn(serializer1.data, res.data)
+        self.assertIn(serializer2.data, res.data)
+        self.assertNotIn(serializer3.data, res.data)
+
+    def test_filter_movies_by_actors(self):
+        movie1 = sample_movie(title="Avengers")
+        movie2 = sample_movie(title="Taxi")
+        movie3 = sample_movie(title="Breakfast")
+        actor1 = sample_actor(first_name="Bill", last_name="Smith")
+        actor2 = sample_actor(first_name="Den", last_name="Roy")
+        movie1.actors.add(actor1)
+        movie2.actors.add(actor2)
+        serializer1 = MovieListSerializer(movie1)
+        serializer2 = MovieListSerializer(movie2)
+        serializer3 = MovieListSerializer(movie3)
+
+        res = self.client.get(MOVIE_URL, {"actors": f"{actor1.id},{actor2.id}"})
+
+        self.assertIn(serializer1.data, res.data)
+        self.assertIn(serializer2.data, res.data)
+        self.assertNotIn(serializer3.data, res.data)
+
+    def test_retrieve_movie_detail(self):
+        movie1 = sample_movie(title="Avengers")
+        url = detail_url(movie1.id)
+        serializer = MovieDetailSerializer(movie1)
+        res = self.client.get(url)
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(res.data, serializer.data)
+
+    def test_create_movie_forbidden(self):
+        payload = {"title": "Movie", "description": "Description", "duration": 90}
+        res = self.client.post(MOVIE_URL, payload)
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class AdminMovieApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model().objects.create_user("admin@admin.com", "adminpass", is_staff=True)
+        self.client.force_authenticate(self.user)
+
+    def test_create_movie(self):
+        genre1 = sample_genre(name="Action")
+        actor1 = sample_actor(first_name="Bill", last_name="Smith")
+        payload = {
+            "title": "Avengers",
+            "description": "Description",
+            "duration": 90,
+            "genres": [genre1.id],
+            "actors": [actor1.id],
+        }
+        res = self.client.post(MOVIE_URL, payload)
+
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        movie = Movie.objects.get(id=res.data["id"])
+        self.assertEqual(movie.title, payload["title"])
+        self.assertIn(genre1, movie.genres.all())
+        self.assertIn(actor1, movie.actors.all())
+
+    def test_delete_not_allowed(self):
+        movie = sample_movie(title="Avengers")
+        url = detail_url(movie.id)
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
