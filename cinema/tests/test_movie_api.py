@@ -157,3 +157,124 @@ class MovieImageUploadTests(TestCase):
         res = self.client.get(MOVIE_SESSION_URL)
 
         self.assertIn("movie_image", res.data[0].keys())
+
+
+class MovieViewSetTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = get_user_model().objects.create_superuser(
+            "movies-admin@example.com", "test-password"
+        )
+        self.client.force_authenticate(user=self.admin)
+
+        self.genre = sample_genre()
+        self.actor = sample_actor()
+        self.movie = sample_movie(title="Harry Potter")
+        self.movie.genres.add(self.genre)
+        self.movie.actors.add(self.actor)
+        self.other_movie = sample_movie(title="Inception")
+
+    def test_list_movies(self):
+        response = self.client.get(MOVIE_URL)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertCountEqual(
+            [movie["id"] for movie in response.data],
+            [self.movie.id, self.other_movie.id],
+        )
+
+    def test_filter_movies_by_title(self):
+        response = self.client.get(MOVIE_URL, {"title": "potter"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [movie["id"] for movie in response.data], [self.movie.id]
+        )
+
+    def test_filter_movies_by_genres(self):
+        other_genre = sample_genre(name="Comedy")
+        self.movie.genres.add(other_genre)
+
+        response = self.client.get(
+            MOVIE_URL, {"genres": f"{self.genre.id},{other_genre.id}"}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [movie["id"] for movie in response.data], [self.movie.id]
+        )
+
+    def test_filter_movies_by_actors(self):
+        other_actor = sample_actor(first_name="Keanu", last_name="Reeves")
+
+        response = self.client.get(
+            MOVIE_URL, {"actors": f"{other_actor.id},{self.actor.id}"}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [movie["id"] for movie in response.data], [self.movie.id]
+        )
+
+    def test_retrieve_movie(self):
+        response = self.client.get(detail_url(self.movie.id))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["id"], self.movie.id)
+        self.assertEqual(response.data["title"], self.movie.title)
+        self.assertEqual(response.data["genres"][0]["id"], self.genre.id)
+        self.assertEqual(response.data["actors"][0]["id"], self.actor.id)
+
+    def test_retrieve_missing_movie(self):
+        movie_id = self.other_movie.id
+        self.other_movie.delete()
+
+        response = self.client.get(detail_url(movie_id))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_create_movie(self):
+        payload = {
+            "title": "Interstellar",
+            "description": "A journey through space.",
+            "duration": 169,
+            "genres": [self.genre.id],
+            "actors": [self.actor.id],
+        }
+
+        response = self.client.post(MOVIE_URL, payload, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        movie = Movie.objects.get(pk=response.data["id"])
+        self.assertEqual(movie.title, payload["title"])
+        self.assertEqual(movie.description, payload["description"])
+        self.assertEqual(movie.duration, payload["duration"])
+        self.assertEqual(list(movie.genres.all()), [self.genre])
+        self.assertEqual(list(movie.actors.all()), [self.actor])
+
+    def test_create_movie_with_invalid_duration(self):
+        payload = {
+            "title": "Invalid movie",
+            "description": "A movie with an invalid duration.",
+            "duration": "invalid",
+            "genres": [self.genre.id],
+            "actors": [self.actor.id],
+        }
+
+        response = self.client.post(MOVIE_URL, payload, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("duration", response.data)
+        self.assertFalse(Movie.objects.filter(title=payload["title"]).exists())
+
+    def test_regular_user_cannot_upload_image(self):
+        user = get_user_model().objects.create_user(
+            "movies-user@example.com", "test-password"
+        )
+        self.client.force_authenticate(user=user)
+
+        response = self.client.post(
+            image_upload_url(self.movie.id), {}, format="multipart"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
