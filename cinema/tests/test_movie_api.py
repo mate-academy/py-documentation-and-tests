@@ -278,3 +278,32 @@ class MovieViewSetTests(TestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_update_movie_not_allowed(self):
+        response = self.client.put(
+            detail_url(self.movie.id),
+            {"title": "Updated title"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
+        )
+
+    def test_partial_update_movie_not_allowed(self):
+        response = self.client.patch(
+            detail_url(self.movie.id),
+            {"title": "Updated title"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
+        )
+
+    def test_delete_movie_not_allowed(self):
+        response = self.client.delete(detail_url(self.movie.id))
+
+        self.assertEqual(
+            response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
+        )

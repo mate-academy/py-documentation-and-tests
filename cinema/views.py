@@ -136,7 +136,7 @@ class MovieViewSet(
             OpenApiParameter(
                 "title",
                 type={"type": "string"},
-                description="Filtered by title id (ex. ?title=harry).",
+                description="Filter by part of the movie title (e.g. ?title=harry).",
             )
         ]
     )

@@ -164,8 +164,8 @@ REST_FRAMEWORK = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "Bus Station API",
-    "DESCRIPTION": "Order tickets for you bus trips",
+    "TITLE": "Cinema API",
+    "DESCRIPTION": "Buy tickets for movie session in cinema",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SWAGGER_UI_SETTINGS": {
