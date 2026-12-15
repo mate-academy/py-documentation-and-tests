@@ -278,47 +278,100 @@ class MovieViewSetTests(APITestCase):
             status.HTTP_403_FORBIDDEN,
         )
 
-
-    def test_put_movie_not_allowed(self):
+    def test_update_movie_as_admin(self):
         self.client.force_authenticate(user=self.admin)
+
+        payload = {
+            "title": "Updated Movie",
+            "description": "Updated description",
+            "duration": 150,
+            "genres": [self.genre.id],
+            "actors": [self.actor.id],
+        }
 
         response = self.client.put(
             self.detail_url,
-            {"title": "Updated Movie"},
+            payload,
             format="json",
         )
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_405_METHOD_NOT_ALLOWED,
+            status.HTTP_200_OK,
         )
 
+        self.movie.refresh_from_db()
+        self.assertEqual(self.movie.title, "Updated Movie")
 
-    def test_patch_movie_not_allowed(self):
+    def test_partial_update_movie_as_admin(self):
         self.client.force_authenticate(user=self.admin)
 
         response = self.client.patch(
             self.detail_url,
-            {"title": "Updated Movie"},
+            {"title": "New Title"},
             format="json",
         )
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_405_METHOD_NOT_ALLOWED,
+            status.HTTP_200_OK,
         )
 
+        self.movie.refresh_from_db()
+        self.assertEqual(self.movie.title, "New Title")
 
-    def test_delete_movie_not_allowed(self):
+    def test_update_movie_as_user_forbidden(self):
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.patch(
+            self.detail_url,
+            {"title": "New Title"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_put_movie_as_user_forbidden(self):
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.put(
+            self.detail_url,
+            {},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_delete_movie_as_admin(self):
         self.client.force_authenticate(user=self.admin)
 
         response = self.client.delete(self.detail_url)
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_405_METHOD_NOT_ALLOWED,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        self.assertFalse(
+            Movie.objects.filter(id=self.movie.id).exists()
+        )
+
+    def test_delete_movie_as_user_forbidden(self):
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
         )
 
         self.assertTrue(
-            Movie.objects.filter(pk=self.movie.pk).exists()
+            Movie.objects.filter(id=self.movie.id).exists()
         )
