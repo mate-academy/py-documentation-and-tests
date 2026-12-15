@@ -1,10 +1,10 @@
 from django.urls import path
-from user.views import CreateUserView,  ManageUserView
-# CreateTokenView
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
 )
+
+from user.views import CreateUserView, ManageUserView
 
 app_name = "user"
 

@@ -9,7 +9,6 @@ from rest_framework.test import APITestCase
 
 from cinema.models import Actor, Genre, Movie
 
-
 User = get_user_model()
 
 
@@ -277,4 +276,49 @@ class MovieViewSetTests(APITestCase):
         self.assertEqual(
             response.status_code,
             status.HTTP_403_FORBIDDEN,
+        )
+
+
+    def test_put_movie_not_allowed(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.put(
+            self.detail_url,
+            {"title": "Updated Movie"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+
+    def test_patch_movie_not_allowed(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.patch(
+            self.detail_url,
+            {"title": "Updated Movie"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+
+    def test_delete_movie_not_allowed(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+        self.assertTrue(
+            Movie.objects.filter(pk=self.movie.pk).exists()
         )
