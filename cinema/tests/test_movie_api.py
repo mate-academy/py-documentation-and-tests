@@ -189,6 +189,30 @@ class AuthenticatedMovieApiTests(TestCase):
         res = self.client.post(MOVIE_URL, payload)
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_update_movie_forbidden_for_regular_user(self):
+        movie = sample_movie()
+        url = detail_url(movie.id)
+        payload = {
+            "title": "Updated Title",
+            "description": "Updated description",
+            "duration": 110,
+        }
+        res = self.client.put(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_partial_update_movie_forbidden_for_regular_user(self):
+        movie = sample_movie()
+        url = detail_url(movie.id)
+        payload = {"title": "Patched Title"}
+        res = self.client.patch(url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_delete_movie_forbidden_for_regular_user(self):
+        movie = sample_movie()
+        url = detail_url(movie.id)
+        res = self.client.delete(url)
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
 
 class AdminMovieApiTests(TestCase):
     def setUp(self):
@@ -230,6 +254,52 @@ class AdminMovieApiTests(TestCase):
         }
         res = self.client.post(MOVIE_URL, payload, format="json")
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_update_movie(self):
+        genre = sample_genre(name="Sci-Fi")
+        actor = sample_actor(first_name="Keanu", last_name="Reeves")
+        movie = sample_movie(title="Old Title")
+        url = detail_url(movie.id)
+        payload = {
+            "title": "New Title",
+            "description": "New description",
+            "duration": 135,
+            "genres": [genre.id],
+            "actors": [actor.id],
+        }
+        res = self.client.put(url, payload, format="json")
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        movie.refresh_from_db()
+        self.assertEqual(movie.title, payload["title"])
+        self.assertEqual(movie.description, payload["description"])
+        self.assertEqual(movie.duration, payload["duration"])
+        self.assertEqual(list(movie.genres.all()), [genre])
+        self.assertEqual(list(movie.actors.all()), [actor])
+
+    def test_partial_update_movie(self):
+        genre = sample_genre(name="Drama")
+        movie = sample_movie(title="Initial Title", duration=100)
+        movie.genres.add(genre)
+        url = detail_url(movie.id)
+        payload = {"title": "Partially Updated Title"}
+
+        res = self.client.patch(url, payload, format="json")
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        movie.refresh_from_db()
+        self.assertEqual(movie.title, "Partially Updated Title")
+        self.assertEqual(movie.duration, 100)
+        self.assertEqual(list(movie.genres.all()), [genre])
+
+    def test_delete_movie(self):
+        movie = sample_movie()
+        url = detail_url(movie.id)
+
+        res = self.client.delete(url)
+
+        self.assertEqual(res.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Movie.objects.filter(id=movie.id).exists())
 
 
 class MovieImageUploadTests(TestCase):
