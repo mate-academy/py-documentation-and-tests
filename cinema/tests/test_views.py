@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.authtoken.models import Token
 from django.urls import reverse
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from cinema.models import Movie, Genre, Actor
 
@@ -22,10 +23,11 @@ class MovieViewSetTests(TestCase):
             password="user123",
         )
 
-        self.token = Token.objects.create(user=self.user)
+        refresh = RefreshToken.for_user(self.user)
+        self.token = refresh.access_token
 
         self.client.credentials(
-            HTTP_AUTHORIZATION=f"Token {self.token.key}"
+            HTTP_AUTHORIZATION=f"Bearer {self.token}"
         )
 
         self.genre = Genre.objects.create(name="Action")
@@ -46,6 +48,10 @@ class MovieViewSetTests(TestCase):
             description="Action movie",
             duration=120,
         )
+        self.detail_url = reverse(
+            "cinema:movie-detail",
+            args=[self.movie1.id],
+        )
 
         self.movie2 = Movie.objects.create(
             title="Comedy Movie",
@@ -60,6 +66,7 @@ class MovieViewSetTests(TestCase):
         self.movie2.actors.add(self.actor2)
 
         self.list_url = reverse("cinema:movie-list")
+
 
     def test_list_movies(self):
         response = self.client.get(self.list_url)
@@ -158,9 +165,6 @@ class MovieViewSetTests(TestCase):
         self.assertEqual(len(response.data), 0)
 
     def test_authenticated_user_can_view_movies(self):
-        self.client.credentials(
-            HTTP_AUTHORIZATION=f"Token {self.token.key}"
-        )
 
         response = self.client.get(self.list_url)
 
@@ -243,3 +247,100 @@ class MovieViewSetTests(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 0)
+
+    def test_retrieve_movie(self):
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["title"], self.movie1.title)
+
+    def test_authenticated_user_can_retrieve_movie(self):
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_admin_can_update_movie(self):
+        self.client.force_authenticate(user=self.admin)
+
+        payload = {
+            "title": "Updated Movie",
+            "description": "Updated description",
+            "duration": 150,
+            "genres": [self.genre.id],
+            "actors": [self.actor.id],
+        }
+
+        response = self.client.put(self.detail_url, payload)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.movie1.refresh_from_db()
+        self.assertEqual(self.movie1.title, "Updated Movie")
+
+    def test_user_cannot_update_movie(self):
+        payload = {
+            "title": "Updated Movie",
+            "description": "Updated description",
+            "duration": 150,
+        }
+
+        response = self.client.put(
+            self.detail_url,
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_admin_can_partial_update_movie(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.patch(
+            self.detail_url,
+            {"title": "Partially Updated Movie"},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.movie1.refresh_from_db()
+        self.assertEqual(
+            self.movie1.title,
+            "Partially Updated Movie",
+        )
+
+    def test_user_cannot_partial_update_movie(self):
+        response = self.client.patch(
+            self.detail_url,
+            {"title": "Unauthorized Update"},
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_admin_can_delete_movie(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+        self.assertFalse(
+            Movie.objects.filter(id=self.movie1.id).exists()
+        )
+
+    def test_user_cannot_delete_movie(self):
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.assertTrue(
+            Movie.objects.filter(id=self.movie1.id).exists()
+        )
