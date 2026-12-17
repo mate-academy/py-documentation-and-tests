@@ -1,6 +1,8 @@
 from datetime import datetime
 
 from django.db.models import F, Count
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema, OpenApiParameter
 from rest_framework import viewsets, mixins, status
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
@@ -61,6 +63,28 @@ class CinemaHallViewSet(
     permission_classes = (IsAdminOrIfAuthenticatedReadOnly,)
 
 
+@extend_schema(
+    parameters=[
+        OpenApiParameter(
+            name="titles",
+            type=OpenApiTypes.STR,
+            location=OpenApiParameter.QUERY,
+            description="The titles to filter movies by",
+        ),
+        OpenApiParameter(
+            name="genres",
+            type=OpenApiTypes.INT,
+            location=OpenApiParameter.QUERY,
+            description="The genres id to filter movies by",
+        ),
+        OpenApiParameter(
+            name="actors",
+            type=OpenApiTypes.INT,
+            location=OpenApiParameter.QUERY,
+            description="The actors id to filter movies by",
+        )
+    ]
+)
 class MovieViewSet(
     mixins.ListModelMixin,
     mixins.CreateModelMixin,
@@ -128,6 +152,22 @@ class MovieViewSet(
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
+@extend_schema(
+    parameters=[
+        OpenApiParameter(
+            name="date",
+            type=OpenApiTypes.DATE,
+            location=OpenApiParameter.QUERY,
+            description="The date to filter movies by",
+        ),
+        OpenApiParameter(
+            name="movie",
+            type=OpenApiTypes.INT,
+            location=OpenApiParameter.QUERY,
+            description="The movie id to filter movies by",
+        )
+    ]
+)
 class MovieSessionViewSet(viewsets.ModelViewSet):
     queryset = (
         MovieSession.objects.all()
