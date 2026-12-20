@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 from rest_framework import status
 
 from cinema.models import Movie, MovieSession, CinemaHall, Genre, Actor
@@ -66,11 +66,196 @@ def detail_url(movie_id):
     return reverse("cinema:movie-detail", args=[movie_id])
 
 
+class UnauthenticatedMovieAPITests(APITestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_auth_required(self):
+        response = self.client.get(MOVIE_URL)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class UserAuthenticatedMovieAPITests(APITestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model().objects.create_user(
+            email="user@test.com", password="password"
+        )
+        self.client.force_authenticate(self.user)
+        self.movie = sample_movie()
+        self.genre = sample_genre()
+        self.actor = sample_actor()
+
+    def test_movie_list(self):
+        response = self.client.get(MOVIE_URL)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.json()), 1)
+        self.assertEqual(response.json()[0]["title"], self.movie.title)
+
+    def test_movie_list_filter_by_actor(self):
+        movie = sample_movie(title="Filter Test")
+        movie.actors.add(self.actor)
+        filter_url = f"{MOVIE_URL}?actors={self.actor.pk}"
+        response = self.client.get(filter_url)
+
+        self.assertEqual(len(response.json()), 1)
+        self.assertEqual(response.json()[0]["title"], movie.title)
+
+    def test_movie_list_filter_by_genre(self):
+        movie = sample_movie(title="Filter Test")
+        movie.genres.add(self.genre)
+        filter_url = f"{MOVIE_URL}?genres={self.genre.pk}"
+        response = self.client.get(filter_url)
+
+        self.assertEqual(len(response.json()), 1)
+        self.assertEqual(response.json()[0]["title"], movie.title)
+
+    def test_movie_list_filter_by_title(self):
+        movie = sample_movie(title="Filter Test")
+        filter_url = f"{MOVIE_URL}?title=Filter Test"
+        response = self.client.get(filter_url)
+
+        self.assertEqual(len(response.json()), 1)
+        self.assertEqual(response.json()[0]["title"], movie.title)
+
+    def test_movie_list_filter_by_title_partial(self):
+        movie = sample_movie(title="Filter Test")
+        filter_url = f"{MOVIE_URL}?title=lte"
+        response = self.client.get(filter_url)
+
+        self.assertEqual(len(response.json()), 1)
+        self.assertEqual(response.json()[0]["title"], movie.title)
+
+    def test_movie_detail(self):
+        response = self.client.get(detail_url(self.movie.pk))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()["id"], self.movie.pk)
+        self.assertEqual(response.json()["title"], self.movie.title)
+
+    def test_movie_create_forbidden(self):
+        response = self.client.post(
+            MOVIE_URL,
+            {
+                "title": "Title",
+                "description": "Description",
+                "duration": 90,
+                "genres": [self.genre.pk],
+                "actors": [self.actor.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Movie.objects.count(), 1)
+
+    def test_movie_update_forbidden(self):
+        response = self.client.patch(
+            detail_url(self.movie.pk),
+            {
+                "id": 1,
+                "title": "Title",
+                "description": "Description",
+                "duration": 90,
+                "genres": [self.genre.pk],
+                "actors": [self.actor.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_movie_partial_update_forbidden(self):
+        response = self.client.patch(
+            detail_url(self.movie.pk),
+            {
+                "id": 1,
+                "genres": [self.genre.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_movie_delete_forbidden(self):
+        response = self.client.delete(detail_url(self.movie.pk))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class AdminAuthenticatedMovieAPITests(APITestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model().objects.create_superuser(
+            email="admin@test.com", password="password"
+        )
+        self.client.force_authenticate(self.user)
+        self.movie = sample_movie()
+        self.genre = sample_genre()
+        self.actor = sample_actor()
+
+    def test_movie_create(self):
+        response = self.client.post(
+            MOVIE_URL,
+            {
+                "title": "Title",
+                "description": "Description",
+                "duration": 90,
+                "genres": [self.genre.pk],
+                "actors": [self.actor.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        movie_id = response.json()["id"]
+        movie = Movie.objects.get(pk=movie_id)
+        movie_genres = set(movie.genres.values_list("pk", flat=True))
+        movie_actors = set(movie.actors.values_list("pk", flat=True))
+
+        self.assertEqual(Movie.objects.count(), 2)
+        self.assertEqual(movie_actors, {self.actor.pk})
+        self.assertEqual(movie_genres, {self.genre.pk})
+
+    def test_movie_update_not_allowed(self):
+        response = self.client.put(
+            detail_url(self.movie.pk),
+            {
+                "id": 1,
+                "title": "Title",
+                "description": "Description",
+                "duration": 90,
+                "genres": [self.genre.pk],
+                "actors": [self.actor.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(
+            response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
+        )
+
+    def test_movie_partial_update_not_allowed(self):
+        response = self.client.patch(
+            detail_url(self.movie.pk),
+            {
+                "id": 1,
+                "genres": [self.genre.pk],
+            },
+            format="json",
+        )
+        self.assertEqual(
+            response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
+        )
+
+    def test_movie_delete_not_allowed(self):
+        response = self.client.delete(detail_url(self.movie.pk))
+        self.assertEqual(
+            response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
+        )
+
+
 class MovieImageUploadTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.user = get_user_model().objects.create_superuser(
-            "admin@myproject.com", "password"
+            email="admin@myproject.com", password="password"
         )
         self.client.force_authenticate(self.user)
         self.movie = sample_movie()
