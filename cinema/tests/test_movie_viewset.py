@@ -1,3 +1,8 @@
+import os
+import tempfile
+
+from PIL import Image
+
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase
@@ -140,3 +145,21 @@ class AdminMovieTests(BaseMovieTests):
             self.assertEqual(
                 res.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
             )
+
+    def test_upload_image(self):
+        movie = sample_movie()
+        url = reverse("cinema:movie-upload-image", args=[movie.id])
+
+        with tempfile.NamedTemporaryFile(suffix=".jpg") as image_file:
+            Image.new("RGB", (10, 10)).save(image_file, format="JPEG")
+            image_file.seek(0)
+            res = self.client.post(
+                url, {"image": image_file}, format="multipart"
+            )
+
+        movie.refresh_from_db()
+        self.addCleanup(movie.image.delete, save=False)
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIn("image", res.data)
+        self.assertTrue(os.path.exists(movie.image.path))
