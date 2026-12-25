@@ -10,6 +10,11 @@ from rest_framework.test import APIClient
 from rest_framework import status
 
 from cinema.models import Movie, MovieSession, CinemaHall, Genre, Actor
+from cinema.serializers import (
+    MovieDetailSerializer,
+    MovieListSerializer,
+    MovieSerializer,
+)
 
 MOVIE_URL = reverse("cinema:movie-list")
 MOVIE_SESSION_URL = reverse("cinema:moviesession-list")
@@ -43,9 +48,7 @@ def sample_actor(**params):
 
 
 def sample_movie_session(**params):
-    cinema_hall = CinemaHall.objects.create(
-        name="Blue", rows=20, seats_in_row=20
-    )
+    cinema_hall = CinemaHall.objects.create(name="Blue", rows=20, seats_in_row=20)
 
     defaults = {
         "show_time": "2022-06-02 14:00:00",
@@ -64,6 +67,110 @@ def image_upload_url(movie_id):
 
 def detail_url(movie_id):
     return reverse("cinema:movie-detail", args=[movie_id])
+
+
+class MovieViewSetTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model().objects.create_user(
+            "user@myproject.com", "password"
+        )
+        self.admin = get_user_model().objects.create_superuser(
+            "admin@myproject.com", "password"
+        )
+        self.client.force_authenticate(self.user)
+
+        self.drama = sample_genre(name="Drama")
+        self.comedy = sample_genre(name="Comedy")
+        self.actor = sample_actor()
+        self.other_actor = sample_actor(first_name="Meryl", last_name="Streep")
+        self.movie = sample_movie(title="Alpha movie")
+        self.movie.genres.add(self.drama)
+        self.movie.actors.add(self.actor)
+        self.other_movie = sample_movie(title="Beta movie")
+        self.other_movie.genres.add(self.comedy)
+        self.other_movie.actors.add(self.other_actor)
+
+    def test_list_movies(self):
+        res = self.client.get(MOVIE_URL)
+        movies = Movie.objects.all()
+        serializer = MovieListSerializer(movies, many=True)
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(serializer.data, res.data)
+
+    def test_retrieve_movie(self):
+        res = self.client.get(detail_url(self.movie.id))
+        serializer = MovieDetailSerializer(self.movie)
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(serializer.data, res.data)
+
+    def test_filter_movies_by_title(self):
+        res = self.client.get(MOVIE_URL, {"title": "alpha"})
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual([movie["id"] for movie in res.data], [self.movie.id])
+
+    def test_filter_movies_by_genres(self):
+        res = self.client.get(MOVIE_URL, {"genres": str(self.drama.id)})
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual([movie["id"] for movie in res.data], [self.movie.id])
+
+    def test_filter_movies_by_actors(self):
+        res = self.client.get(MOVIE_URL, {"actors": str(self.actor.id)})
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual([movie["id"] for movie in res.data], [self.movie.id])
+
+    def test_filter_movies_by_genres_and_actors(self):
+        res = self.client.get(
+            MOVIE_URL,
+            {"genres": str(self.drama.id), "actors": str(self.actor.id)},
+        )
+
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual([movie["id"] for movie in res.data], [self.movie.id])
+
+    def test_create_movie_as_admin(self):
+        self.client.force_authenticate(self.admin)
+        payload = {
+            "title": "New movie",
+            "description": "A new movie description",
+            "duration": 100,
+            "genres": [self.drama.id],
+            "actors": [self.actor.id],
+        }
+
+        res = self.client.post(MOVIE_URL, payload, format="json")
+        movie = Movie.objects.get(title=payload["title"])
+
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data, MovieSerializer(movie).data)
+
+    def test_regular_user_cannot_create_movie(self):
+        res = self.client.post(
+            MOVIE_URL,
+            {
+                "title": "Forbidden movie",
+                "description": "A movie description",
+                "duration": 100,
+                "genres": [],
+                "actors": [],
+            },
+            format="json",
+        )
+
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Movie.objects.filter(title="Forbidden movie").exists())
+
+    def test_unauthenticated_user_cannot_list_movies(self):
+        self.client.force_authenticate(user=None)
+
+        res = self.client.get(MOVIE_URL)
+
+        self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
 
 
 class MovieImageUploadTests(TestCase):
