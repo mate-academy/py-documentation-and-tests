@@ -121,6 +121,7 @@ class MovieViewSetTests(TestCase):
 
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(self.movie.title, payload["title"])
+        self.assertEqual(res.data, MovieSerializer(self.movie).data)
 
     def test_regular_user_cannot_update_movie(self):
         res = self.client.put(
@@ -139,23 +140,58 @@ class MovieViewSetTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(self.movie.title, "Alpha movie")
 
+    def test_unauthenticated_user_cannot_update_movie(self):
+        self.client.force_authenticate(user=None)
+        res = self.client.put(
+            detail_url(self.movie.id),
+            {
+                "title": "Unauthenticated update",
+                "description": self.movie.description,
+                "duration": self.movie.duration,
+                "genres": [self.drama.id],
+                "actors": [self.actor.id],
+            },
+            format="json",
+        )
+        self.movie.refresh_from_db()
+
+        self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.movie.title, "Alpha movie")
+
     def test_partial_update_movie_as_admin(self):
         self.client.force_authenticate(self.admin)
         res = self.client.patch(
-            detail_url(self.movie.id), {"title": "Patched movie"}, format="json"
+            detail_url(self.movie.id),
+            {"title": "Patched movie"},
+            format="json",
         )
         self.movie.refresh_from_db()
 
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(self.movie.title, "Patched movie")
+        self.assertEqual(res.data, MovieSerializer(self.movie).data)
 
     def test_regular_user_cannot_partially_update_movie(self):
         res = self.client.patch(
-            detail_url(self.movie.id), {"title": "Forbidden patch"}, format="json"
+            detail_url(self.movie.id),
+            {"title": "Forbidden patch"},
+            format="json",
         )
         self.movie.refresh_from_db()
 
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.movie.title, "Alpha movie")
+
+    def test_unauthenticated_user_cannot_partially_update_movie(self):
+        self.client.force_authenticate(user=None)
+        res = self.client.patch(
+            detail_url(self.movie.id),
+            {"title": "Unauthenticated patch"},
+            format="json",
+        )
+        self.movie.refresh_from_db()
+
+        self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(self.movie.title, "Alpha movie")
 
     def test_delete_movie_as_admin(self):
@@ -169,6 +205,13 @@ class MovieViewSetTests(TestCase):
         res = self.client.delete(detail_url(self.movie.id))
 
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(Movie.objects.filter(id=self.movie.id).exists())
+
+    def test_unauthenticated_user_cannot_delete_movie(self):
+        self.client.force_authenticate(user=None)
+        res = self.client.delete(detail_url(self.movie.id))
+
+        self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertTrue(Movie.objects.filter(id=self.movie.id).exists())
 
     def test_filter_movies_by_title(self):
